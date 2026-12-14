@@ -92,6 +92,22 @@ async function loadFiles() {
       try { await navigator.clipboard.writeText(relayUrl); toast("24-hour Vault relay link copied. ChatGPT mein paste kar dein."); }
       catch { window.prompt("Temporary Vault relay link (24 hours):", relayUrl); }
     });
+    if (/\\.zip$/i.test(name.textContent)) {
+      const inspect = document.createElement("button");
+      inspect.textContent = "Inspect ZIP";
+      inspect.className = "secondary";
+      inspect.addEventListener("click", async () => {
+        const tab = window.open("about:blank", "_blank");
+        if (!tab) return toast("Popup block ho gaya. Browser mein popups allow karein.");
+        inspect.disabled = true;
+        const { data: signed, error: signError } = await client.storage.from(BUCKET).createSignedUrl(path, 5 * 60);
+        inspect.disabled = false;
+        if (signError) { tab.close(); return toast(signError.message); }
+        const inspectUrl = SUPABASE_URL + "/functions/v1/vault-inspect?url=" + encodeURIComponent(signed.signedUrl);
+        tab.location.href = inspectUrl;
+      });
+      actions.append(inspect);
+    }
     const del = document.createElement("button"); del.textContent = "Delete"; del.className = "danger";
     del.addEventListener("click", async () => {
       if (!window.confirm("Is file ko permanently delete karna hai?")) return;
