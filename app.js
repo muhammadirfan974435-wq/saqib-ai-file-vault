@@ -144,13 +144,29 @@ async function prepareOcrImages(file) {
     if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
+async function createVaultOcrWorker(Tesseract) {
+  try {
+    return await Tesseract.createWorker("eng+urd");
+  } catch (bilingualError) {
+    // Urdu traineddata can fail to download on some mobile networks/WebViews.
+    // Keep OCR usable for English rather than failing the whole image/PDF.
+    try {
+      return await Tesseract.createWorker("eng");
+    } catch (englishError) {
+      throw new Error("OCR language data load nahi hua. Urdu/English worker errors: " +
+        (bilingualError?.message || String(bilingualError)) + " | " +
+        (englishError?.message || String(englishError)));
+    }
+  }
+}
+
 async function extractImageText(file, sharedWorker = null) {
   const Tesseract = await loadTesseract();
   let worker = sharedWorker;
   const ownsWorker = !sharedWorker;
   const failures = [];
   try {
-    if (!worker) worker = await Tesseract.createWorker("eng+urd");
+    if (!worker) worker = await createVaultOcrWorker(Tesseract);
     const candidates = [file];
 
     // Try the original File/Blob first. Tesseract.js officially accepts both;
@@ -242,7 +258,7 @@ async function extractPdfText(file) {
           if (ocrPages < 40) {
             if (!ocrWorker) {
               const Tesseract = await loadTesseract();
-              ocrWorker = await Tesseract.createWorker("eng+urd");
+              ocrWorker = await createVaultOcrWorker(Tesseract);
             }
             const baseViewport = page.getViewport({ scale: 1 });
             const scale = Math.min(2.2, 2400 / Math.max(baseViewport.width, baseViewport.height));
@@ -343,7 +359,7 @@ async function uploadFiles() {
   $("upload").disabled = true;
   let done = 0;
   for (const file of files) {
-    if (file.size > MAX_FILE_BYTES) { message("uploadMessage", file.name + " 50 MB se bari hai; skip kar di."); continue; }
+    if (file.size > MAX_FILE_BYTES) { message("uploadMessage", file.name + " 12 MB se bari hai; upload/index nahi ho sakti."); continue; }
     const path = user.id + "/" + crypto.randomUUID() + "-" + safeName(file.name);
     const { error } = await client.storage.from(BUCKET).upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type || "application/octet-stream" });
     if (error) { message("uploadMessage", file.name + ": " + error.message, true); }
