@@ -38,6 +38,12 @@
         <p id="uploadMessage" class="message" aria-live="polite"></p>
       </section>
       <section class="panel">
+        <h2>Find a file</h2>
+        <p class="muted">File name ka koi hissa likhein. Search sirf aapki private files mein hogi; open links 5 minutes mein expire ho jayenge.</p>
+        <div class="searchRow"><input id="searchQuery" type="search" placeholder="File name search karein…"><button id="searchFiles">Search</button></div>
+        <div id="searchResults" class="fileList" aria-live="polite"></div>
+      </section>
+      <section class="panel">
         <div class="sectionHead"><div><h2>Saved files</h2><p class="muted">Download links 24 hours tak valid rehte hain.</p></div><button id="refresh" class="secondary small">Refresh</button></div>
         <div id="fileList" class="fileList"><p class="muted">Loading files…</p></div>
       </section>
