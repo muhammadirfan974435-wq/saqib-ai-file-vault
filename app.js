@@ -238,7 +238,9 @@ async function extractPdfText(file) {
     if (document) await document.destroy();
   }
 }
+let lastIndexError = "";
 async function indexVaultPath(path, quiet = false, sourceFile = null) {
+  lastIndexError = "";
   try {
     const isImage = /\.(jpe?g|png|webp|bmp|gif)$/i.test(path);
     const isPdf = /\.pdf$/i.test(path);
@@ -277,7 +279,8 @@ async function indexVaultPath(path, quiet = false, sourceFile = null) {
     if (!quiet) toast(isImage ? "Image OCR index ready: " + payload.extractedCharacters + " characters" : isPdf ? "PDF index ready: " + payload.extractedCharacters + " characters" : "AI index ready: " + payload.fileName + " (" + payload.extractedCharacters + " characters)");
     return true;
   } catch (error) {
-    if (!quiet) toast(error.message || "AI indexing failed.");
+    lastIndexError = error?.message || String(error) || "Unknown indexing error";
+    if (!quiet) toast(lastIndexError);
     return false;
   }
 }
@@ -297,7 +300,7 @@ async function uploadFiles() {
     else {
       done++;
       const indexed = await indexVaultPath(path, true, file);
-      message("uploadMessage", done + " file(s) upload ho gayi." + (indexed ? " AI index bhi ready hai." : " AI indexing nahi ho saki; Saved files se dobara try karein."));
+      message("uploadMessage", done + " file(s) upload ho gayi." + (indexed ? " AI index bhi ready hai." : " AI indexing fail: " + lastIndexError + " — Saved files se dobara try karein."), !indexed);
     }
   }
   $("files").value = "";
@@ -433,7 +436,7 @@ async function loadFiles() {
     chatText.className = "secondary";
     chatText.addEventListener("click", () => createChatGPTTextLink(path, name.textContent, chatText));
 
-    actions.append(chatText, link, del); row.append(info, actions);
+    actions.append(chatText, link, del); row.append(info, actions); host.append(row);
   }
 }
 async function searchVaultFiles() {
