@@ -1,0 +1,114 @@
+/* Saqib AI File Vault — browser client. Only the Supabase publishable key belongs here. */
+const SUPABASE_URL = "https://nacdzczanvltakytnuhq.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_0NZDUQw7xmfqaX225DQfrQ_s0tdK341";
+const BUCKET = "vault-files";
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+const $ = (id) => document.getElementById(id);
+const authCard = $("authCard");
+const vault = $("vault");
+const connection = $("connection");
+
+function message(id, text, isError = false) {
+  const el = $(id); el.textContent = text; el.style.color = isError ? "#ff9aab" : "#8fc1ff";
+}
+function toast(text) {
+  const el = $("toast"); el.textContent = text; el.style.display = "block";
+  window.clearTimeout(toast.timer); toast.timer = window.setTimeout(() => el.style.display = "none", 2600);
+}
+function safeName(name) { return String(name).replace(/[\\/]/g, "_").replace(/[\u0000-\u001f]/g, "_"); }
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / 1024 / 1024).toFixed(1) + " MB";
+}
+function showUser(user) {
+  const signedIn = !!user;
+  authCard.hidden = signedIn;
+  vault.hidden = !signedIn;
+  if (user) { $("userEmail").textContent = user.email || "Signed in"; loadFiles(); }
+}
+async function signIn() {
+  const email = $("email").value.trim(), password = $("password").value;
+  if (!email || !password) return message("authMessage", "Email aur password enter karein.", true);
+  $("signIn").disabled = $("signUp").disabled = true;
+  const { error } = await client.auth.signInWithPassword({ email, password });
+  $("signIn").disabled = $("signUp").disabled = false;
+  message("authMessage", error ? error.message : "Signed in.");
+}
+async function signUp() {
+  const email = $("email").value.trim(), password = $("password").value;
+  if (!email || password.length < 6) return message("authMessage", "Valid email aur kam az kam 6 characters ka password dein.", true);
+  $("signIn").disabled = $("signUp").disabled = true;
+  const { data, error } = await client.auth.signUp({ email, password });
+  $("signIn").disabled = $("signUp").disabled = false;
+  if (error) return message("authMessage", error.message, true);
+  message("authMessage", data.session ? "Account created aur signed in." : "Account ban gaya. Email confirmation required ho to inbox check karein.");
+  if (data.session) showUser(data.user);
+}
+async function uploadFiles() {
+  const user = (await client.auth.getUser()).data.user;
+  if (!user) return showUser(null);
+  const files = Array.from($("files").files || []);
+  if (!files.length) return message("uploadMessage", "Pehle files select karein.", true);
+  $("upload").disabled = true;
+  let done = 0;
+  for (const file of files) {
+    if (file.size > MAX_FILE_BYTES) { message("uploadMessage", file.name + " 50 MB se bari hai; skip kar di."); continue; }
+    const path = user.id + "/" + crypto.randomUUID() + "-" + safeName(file.name);
+    const { error } = await client.storage.from(BUCKET).upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type || "application/octet-stream" });
+    if (error) { message("uploadMessage", file.name + ": " + error.message, true); }
+    else { done++; message("uploadMessage", done + " file(s) upload ho gayi."); }
+  }
+  $("files").value = "";
+  $("upload").disabled = false;
+  await loadFiles();
+}
+async function loadFiles() {
+  const user = (await client.auth.getUser()).data.user;
+  if (!user) return;
+  const host = $("fileList"); host.textContent = "Loading files…";
+  const { data, error } = await client.storage.from(BUCKET).list(user.id, { limit: 100, sortBy: { column: "created_at", order: "desc" } });
+  if (error) { host.textContent = error.message; return; }
+  const files = (data || []).filter(item => item.name && item.id);
+  if (!files.length) { host.textContent = "Abhi koi file upload nahi hui."; return; }
+  host.replaceChildren();
+  for (const item of files) {
+    const path = user.id + "/" + item.name;
+    const row = document.createElement("div"); row.className = "fileItem";
+    const info = document.createElement("div");
+    const name = document.createElement("div"); name.className = "fileName"; name.textContent = item.name.replace(/^.*?-/, "");
+    const meta = document.createElement("div"); meta.className = "fileMeta"; meta.textContent = formatSize(item.metadata?.size || 0) + " • " + new Date(item.created_at || Date.now()).toLocaleString();
+    info.append(name, meta);
+    const actions = document.createElement("div"); actions.className = "fileActions";
+    const link = document.createElement("button"); link.textContent = "Create link";
+    link.addEventListener("click", async () => {
+      link.disabled = true;
+      const { data: signed, error: signError } = await client.storage.from(BUCKET).createSignedUrl(path, 3600, { download: false });
+      link.disabled = false;
+      if (signError) return toast(signError.message);
+      try { await navigator.clipboard.writeText(signed.signedUrl); toast("1-hour link copied. ChatGPT mein paste kar dein."); }
+      catch { window.prompt("Temporary file link (1 hour):", signed.signedUrl); }
+    });
+    const del = document.createElement("button"); del.textContent = "Delete"; del.className = "danger";
+    del.addEventListener("click", async () => {
+      if (!window.confirm("Is file ko permanently delete karna hai?")) return;
+      del.disabled = true;
+      const { error: delError } = await client.storage.from(BUCKET).remove([path]);
+      if (delError) { del.disabled = false; toast(delError.message); } else { toast("File deleted."); loadFiles(); }
+    });
+    actions.append(link, del); row.append(info, actions); host.append(row);
+  }
+}
+$("signIn").addEventListener("click", signIn);
+$("signUp").addEventListener("click", signUp);
+$("upload").addEventListener("click", uploadFiles);
+$("refresh").addEventListener("click", loadFiles);
+$("signOut").addEventListener("click", async () => { await client.auth.signOut(); showUser(null); });
+client.auth.onAuthStateChange((_event, session) => showUser(session?.user || null));
+(async () => {
+  connection.textContent = "Supabase connected";
+  const { data } = await client.auth.getSession();
+  showUser(data.session?.user || null);
+})();
