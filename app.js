@@ -3,6 +3,7 @@ const SUPABASE_URL = "https://nacdzczanvltakytnuhq.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_0NZDUQw7xmfqaX225DQfrQ_s0tdK341";
 const BUCKET = "vault-files";
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_TEXT_CHARS = 500000;
 const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 const $ = (id) => document.getElementById(id);
