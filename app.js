@@ -47,6 +47,29 @@ async function signUp() {
   message("authMessage", data.session ? "Account created aur signed in." : "Account ban gaya. Email confirmation required ho to inbox check karein.");
   if (data.session) showUser(data.user);
 }
+async function indexVaultPath(path, quiet = false) {
+  try {
+    const { data: { session } } = await client.auth.getSession();
+    if (!session?.access_token) throw new Error("Session expire ho gaya. Dobara sign in karein.");
+    const response = await fetch(SUPABASE_URL + "/functions/v1/vault-index", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + session.access_token,
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ path })
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "AI indexing failed.");
+    if (!quiet) toast("AI index ready: " + payload.fileName + " (" + payload.extractedCharacters + " characters)");
+    return true;
+  } catch (error) {
+    if (!quiet) toast(error.message || "AI indexing failed.");
+    return false;
+  }
+}
+
 async function uploadFiles() {
   const user = (await client.auth.getUser()).data.user;
   if (!user) return showUser(null);
@@ -59,7 +82,11 @@ async function uploadFiles() {
     const path = user.id + "/" + crypto.randomUUID() + "-" + safeName(file.name);
     const { error } = await client.storage.from(BUCKET).upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type || "application/octet-stream" });
     if (error) { message("uploadMessage", file.name + ": " + error.message, true); }
-    else { done++; message("uploadMessage", done + " file(s) upload ho gayi."); }
+    else {
+      done++;
+      const indexed = await indexVaultPath(path, true);
+      message("uploadMessage", done + " file(s) upload ho gayi." + (indexed ? " AI index bhi ready hai." : " AI indexing nahi ho saki; Saved files se dobara try karein."));
+    }
   }
   $("files").value = "";
   $("upload").disabled = false;
@@ -82,6 +109,13 @@ async function loadFiles() {
     const meta = document.createElement("div"); meta.className = "fileMeta"; meta.textContent = formatSize(item.metadata?.size || 0) + " • " + new Date(item.created_at || Date.now()).toLocaleString();
     info.append(name, meta);
     const actions = document.createElement("div"); actions.className = "fileActions";
+    const indexBtn = document.createElement("button"); indexBtn.textContent = "Index for ChatGPT"; indexBtn.className = "secondary";
+    indexBtn.addEventListener("click", async () => {
+      indexBtn.disabled = true; indexBtn.textContent = "Indexing…";
+      const ok = await indexVaultPath(path);
+      indexBtn.disabled = false; indexBtn.textContent = ok ? "Re-index for ChatGPT" : "Retry AI index";
+    });
+    actions.append(indexBtn);
     const link = document.createElement("button"); link.textContent = "Create link";
     link.addEventListener("click", async () => {
       link.disabled = true;
@@ -160,8 +194,14 @@ async function searchVaultFiles() {
       inspect.href = "https://nacdzczanvltakytnuhq.supabase.co/functions/v1/vault-inspect?url=" + encodeURIComponent(file.signedUrl);
       inspect.target = "_blank"; inspect.rel = "noopener noreferrer";
       inspect.className = "buttonLink"; inspect.textContent = "Inspect ZIP";
+      const indexBtn = document.createElement("button"); indexBtn.className = "secondary small"; indexBtn.textContent = "Index for ChatGPT";
+      indexBtn.addEventListener("click", async () => {
+        indexBtn.disabled = true; indexBtn.textContent = "Indexing…";
+        const ok = await indexVaultPath(file.path);
+        indexBtn.disabled = false; indexBtn.textContent = ok ? "Re-index" : "Retry index";
+      });
       const actions = document.createElement("div"); actions.className = "fileActions";
-      actions.append(link, inspect, copy);
+      actions.append(link, inspect, copy, indexBtn);
       row.append(info, actions); results.append(row);
     }
   } catch (error) {
