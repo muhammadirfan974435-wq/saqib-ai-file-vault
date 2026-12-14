@@ -403,6 +403,8 @@ async function createChatGPTTextLink(path, displayName, button) {
       "Indexed: " + (file.extractedAt || "unknown"),
       "Text truncated: " + (file.truncated ? "YES (20,000-character limit)" : "NO"),
       "This is extracted/indexed text, not the original binary file.",
+      "Original file URL (private signed link, expires in 10 minutes): " + (file.originalFileUrl || "Unavailable"),
+      "For photos or visual details, inspect the original file URL when accessible; OCR text alone may not describe the image.",
       "----------------------------------------",
       ""
     ].join("\n");
