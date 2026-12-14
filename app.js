@@ -63,16 +63,41 @@ async function loadTesseract() {
   return tesseractLoader;
 }
 async function prepareOcrImages(file) {
-  const bitmap = await createImageBitmap(file);
+  let bitmap = null;
+  let imageElement = null;
+  let objectUrl = "";
   try {
-    const scale = Math.min(2, 2800 / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
+    // Android WebView/browser builds sometimes fail to decode valid JPEGs with createImageBitmap.
+    // Fall back to the HTMLImageElement decoder before declaring the file unreadable.
+    try {
+      bitmap = await createImageBitmap(file);
+    } catch (bitmapError) {
+      objectUrl = URL.createObjectURL(file);
+      imageElement = new Image();
+      imageElement.decoding = "async";
+      imageElement.src = objectUrl;
+      if (typeof imageElement.decode === "function") {
+        await imageElement.decode();
+      } else {
+        await new Promise((resolve, reject) => {
+          imageElement.onload = resolve;
+          imageElement.onerror = () => reject(new Error("Browser image decoder bhi file nahi parh saka."));
+        });
+      }
+    }
+    const source = bitmap || imageElement;
+    const sourceWidth = source.width || source.naturalWidth;
+    const sourceHeight = source.height || source.naturalHeight;
+    if (!sourceWidth || !sourceHeight) throw new Error("Image dimensions read nahi ho sakin.");
+    const scale = Math.min(2, 2800 / Math.max(sourceWidth, sourceHeight));
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
     const base = document.createElement("canvas");
     base.width = width; base.height = height;
     const ctx = base.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("Image processing canvas available nahi hai.");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(bitmap, 0, 0, width, height);
+    ctx.drawImage(source, 0, 0, width, height);
     const pixels = ctx.getImageData(0, 0, width, height);
     const data = pixels.data;
     const histogram = new Uint32Array(256);
@@ -81,7 +106,8 @@ async function prepareOcrImages(file) {
       data[i] = data[i + 1] = data[i + 2] = gray;
       histogram[gray]++;
     }
-    let total = width * height, sum = 0;
+    const total = width * height;
+    let sum = 0;
     for (let i = 0; i < 256; i++) sum += i * histogram[i];
     let sumB = 0, weightB = 0, maxVariance = 0, threshold = 165;
     for (let i = 0; i < 256; i++) {
@@ -102,6 +128,7 @@ async function prepareOcrImages(file) {
     const binary = document.createElement("canvas");
     binary.width = width; binary.height = height;
     const bctx = binary.getContext("2d", { willReadFrequently: true });
+    if (!bctx) throw new Error("Binary image canvas available nahi hai.");
     const binaryPixels = bctx.createImageData(width, height);
     for (let i = 0; i < data.length; i += 4) {
       const value = data[i] > threshold ? 255 : 0;
@@ -110,8 +137,11 @@ async function prepareOcrImages(file) {
     }
     bctx.putImageData(binaryPixels, 0, 0);
     return [base, binary];
+  } catch (error) {
+    throw new Error("Image decode/process fail hua: " + (error?.message || String(error)));
   } finally {
-    bitmap.close();
+    if (bitmap) bitmap.close();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
 async function extractImageText(file, sharedWorker = null) {
