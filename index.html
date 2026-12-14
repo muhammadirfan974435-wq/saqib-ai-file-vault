@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Saqib AI File Vault</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div class="brand"><div class="logo">SV</div><div><h1>Saqib AI File Vault</h1><p>Private cloud storage for your files</p></div></div>
+      <span id="connection" class="pill">Connecting…</span>
+    </header>
+
+    <section id="authCard" class="panel auth">
+      <h2>Account access</h2>
+      <p class="muted">Apna email aur password use karke account banayein ya sign in karein.</p>
+      <label>Email<input id="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" placeholder="At least 6 characters"></label>
+      <div class="actions"><button id="signIn">Sign in</button><button id="signUp" class="secondary">Create account</button></div>
+      <p id="authMessage" class="message" aria-live="polite"></p>
+    </section>
+
+    <section id="vault" hidden>
+      <section class="panel welcome">
+        <div><h2>Your vault</h2><p id="userEmail" class="muted"></p></div>
+        <button id="signOut" class="secondary small">Sign out</button>
+      </section>
+      <section class="panel">
+        <h2>Upload files</h2>
+        <p class="muted">Images, videos aur documents upload karein. Maximum file size 50 MB per file.</p>
+        <input id="files" type="file" multiple>
+        <button id="upload" class="uploadButton">Upload selected files</button>
+        <p id="uploadMessage" class="message" aria-live="polite"></p>
+      </section>
+      <section class="panel">
+        <div class="sectionHead"><div><h2>Saved files</h2><p class="muted">Signed links 1 hour tak valid rehte hain.</p></div><button id="refresh" class="secondary small">Refresh</button></div>
+        <div id="fileList" class="fileList"><p class="muted">Loading files…</p></div>
+      </section>
+    </section>
+    <footer>Files are stored in your private Supabase bucket. Never share your password.</footer>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
