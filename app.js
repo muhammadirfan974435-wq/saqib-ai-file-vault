@@ -92,7 +92,7 @@ async function loadFiles() {
       try { await navigator.clipboard.writeText(relayUrl); toast("24-hour Vault relay link copied. ChatGPT mein paste kar dein."); }
       catch { window.prompt("Temporary Vault relay link (24 hours):", relayUrl); }
     });
-    if (/\\.zip$/i.test(name.textContent)) {
+    if (/\.zip$/i.test(name.textContent)) {
       const inspect = document.createElement("button");
       inspect.textContent = "Inspect ZIP";
       inspect.className = "secondary";
