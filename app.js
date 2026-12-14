@@ -144,24 +144,76 @@ async function extractImageText(file) {
     if (worker) await worker.terminate();
   }
 }
+let pdfJsLoader;
+async function loadPdfJs() {
+  if (!pdfJsLoader) {
+    pdfJsLoader = import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs")
+      .then((pdfjs) => {
+        pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+        return pdfjs;
+      })
+      .catch((error) => { pdfJsLoader = null; throw error; });
+  }
+  return pdfJsLoader;
+}
+async function extractPdfText(file) {
+  const pdfjs = await loadPdfJs();
+  let document;
+  try {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const task = pdfjs.getDocument({ data, isEvalSupported: false, useSystemFonts: true });
+    document = await task.promise;
+    if (document.numPages > 100) throw new Error("PDF mein 100 se zyada pages hain. Filhal 100 pages tak indexing supported hai.");
+    const pages = [];
+    let total = 0;
+    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
+      const page = await document.getPage(pageNumber);
+      const content = await page.getTextContent();
+      const text = content.items
+        .filter(item => typeof item.str === "string")
+        .map(item => item.str + (item.hasEOL ? "\\n" : " "))
+        .join("")
+        .trim();
+      if (text) {
+        const part = "\\n===== PDF Page " + pageNumber + " =====\\n" + text;
+        pages.push(part.slice(0, Math.max(0, 500000 - total)));
+        total += part.length;
+      }
+      page.cleanup();
+      if (total >= 500000) break;
+    }
+    return pages.join("\\n").slice(0, 500000).trim();
+  } catch (error) {
+    throw new Error("PDF text extraction fail hua: " + (error.message || "unknown error"));
+  } finally {
+    if (document) await document.destroy();
+  }
+}
 async function indexVaultPath(path, quiet = false, sourceFile = null) {
   try {
     const isImage = /\.(jpe?g|png|webp|bmp|gif)$/i.test(path);
-    let ocrText;
-    if (isImage) {
-      let imageFile = sourceFile;
-      if (!imageFile) {
+    const isPdf = /\.pdf$/i.test(path);
+    let ocrText, pdfText;
+    if (isImage || isPdf) {
+      let source = sourceFile;
+      if (!source) {
         const { data, error } = await client.storage.from(BUCKET).download(path);
-        if (error || !data) throw new Error("Private image download nahi ho saki: " + (error?.message || "unknown error"));
-        imageFile = data;
+        if (error || !data) throw new Error("Private file download nahi ho saki: " + (error?.message || "unknown error"));
+        source = data;
       }
-      if (!quiet) toast("Image OCR chal raha hai; thora waqt lag sakta hai…");
-      ocrText = await extractImageText(imageFile);
+      if (isImage) {
+        if (!quiet) toast("Image OCR chal raha hai; thora waqt lag sakta hai…");
+        ocrText = await extractImageText(source);
+      } else {
+        if (!quiet) toast("PDF text extract ho raha hai…");
+        pdfText = await extractPdfText(source);
+      }
     }
     const { data: { session } } = await client.auth.getSession();
     if (!session?.access_token) throw new Error("Session expire ho gaya. Dobara sign in karein.");
     const body = { path };
     if (isImage) body.ocrText = ocrText;
+    if (isPdf) body.pdfText = pdfText;
     const response = await fetch(SUPABASE_URL + "/functions/v1/vault-index", {
       method: "POST",
       headers: {
@@ -173,7 +225,7 @@ async function indexVaultPath(path, quiet = false, sourceFile = null) {
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "AI indexing failed.");
-    if (!quiet) toast(isImage ? "Image OCR index ready: " + payload.extractedCharacters + " characters" : "AI index ready: " + payload.fileName + " (" + payload.extractedCharacters + " characters)");
+    if (!quiet) toast(isImage ? "Image OCR index ready: " + payload.extractedCharacters + " characters" : isPdf ? "PDF index ready: " + payload.extractedCharacters + " characters" : "AI index ready: " + payload.fileName + " (" + payload.extractedCharacters + " characters)");
     return true;
   } catch (error) {
     if (!quiet) toast(error.message || "AI indexing failed.");
