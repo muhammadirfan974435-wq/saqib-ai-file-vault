@@ -88,8 +88,9 @@ async function loadFiles() {
       const { data: signed, error: signError } = await client.storage.from(BUCKET).createSignedUrl(path, 24 * 60 * 60, { download: true });
       link.disabled = false;
       if (signError) return toast(signError.message);
-      try { await navigator.clipboard.writeText(signed.signedUrl); toast("24-hour download link copied. ChatGPT mein paste kar dein."); }
-      catch { window.prompt("Temporary file link (1 hour):", signed.signedUrl); }
+      const relayUrl = "https://nacdzczanvltakytnuhq.supabase.co/functions/v1/vault-download?url=" + encodeURIComponent(signed.signedUrl);
+      try { await navigator.clipboard.writeText(relayUrl); toast("24-hour Vault relay link copied. ChatGPT mein paste kar dein."); }
+      catch { window.prompt("Temporary Vault relay link (24 hours):", relayUrl); }
     });
     const del = document.createElement("button"); del.textContent = "Delete"; del.className = "danger";
     del.addEventListener("click", async () => {
