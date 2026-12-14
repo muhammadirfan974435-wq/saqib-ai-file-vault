@@ -127,9 +127,22 @@ async function searchVaultFiles() {
       const meta = document.createElement("div"); meta.className = "fileMeta";
       meta.textContent = formatSize(file.size) + " • Temporary access: 5 minutes";
       info.append(name, meta);
-      const link = document.createElement("a"); link.href = file.signedUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
+      const link = document.createElement("a");
+      link.href = "https://nacdzczanvltakytnuhq.supabase.co/functions/v1/vault-download?url=" + encodeURIComponent(file.signedUrl);
+      link.target = "_blank"; link.rel = "noopener noreferrer";
       link.className = "buttonLink"; link.textContent = "Open / Download";
-      row.append(info, link); results.append(row);
+      const copy = document.createElement("button"); copy.className = "secondary small"; copy.textContent = "Copy ChatGPT link";
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(link.href);
+          toast("Temporary ChatGPT access link copied. Link 5 minutes mein expire hoga.");
+        } catch {
+          window.prompt("Temporary file access link (5 minutes):", link.href);
+        }
+      });
+      const actions = document.createElement("div"); actions.className = "fileActions";
+      actions.append(link, copy);
+      row.append(info, actions); results.append(row);
     }
   } catch (error) {
     results.textContent = error.message || "Search failed.";
