@@ -6,7 +6,7 @@ A small browser app for uploading files to a private Supabase Storage bucket and
 - Email/password sign-up and sign-in using Supabase Auth
 - Upload multiple files (50 MB maximum per file)
 - List and delete the signed-in user's files
-- Create a signed download/view link valid for one hour
+- Create a signed download/view link valid for 24 hours
 - Private bucket: `vault-files`
 
 ## Supabase project
@@ -23,7 +23,7 @@ Open `index.html` through a static web host (or a local static server). Supabase
 If using GitHub Pages, enable it in **Settings → Pages** and select the `main` branch and `/(root)`. GitHub Pages hosting is separate from storing source code in this repository.
 
 ## Important limitations
-- A copied signed URL expires after one hour.
+- A copied signed URL expires after 24 hours.
 - This vault does not automatically connect to ChatGPT or analyze videos. Paste a generated link into ChatGPT; whether a large video can be fetched/processed depends on ChatGPT's current file and URL handling.
 - Keep private files private. Do not share your account password or publish signed links.
 - Supabase free-plan storage and bandwidth quotas still apply.
