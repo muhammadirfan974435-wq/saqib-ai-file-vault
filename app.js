@@ -140,8 +140,12 @@ async function searchVaultFiles() {
           window.prompt("Temporary file access link (5 minutes):", link.href);
         }
       });
+      const inspect = document.createElement("a");
+      inspect.href = "https://nacdzczanvltakytnuhq.supabase.co/functions/v1/vault-inspect?url=" + encodeURIComponent(file.signedUrl);
+      inspect.target = "_blank"; inspect.rel = "noopener noreferrer";
+      inspect.className = "buttonLink"; inspect.textContent = "Inspect ZIP";
       const actions = document.createElement("div"); actions.className = "fileActions";
-      actions.append(link, copy);
+      actions.append(link, inspect, copy);
       row.append(info, actions); results.append(row);
     }
   } catch (error) {
