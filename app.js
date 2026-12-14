@@ -61,13 +61,83 @@ async function loadTesseract() {
   }
   return tesseractLoader;
 }
+async function prepareOcrImages(file) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(2, 2800 / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const base = document.createElement("canvas");
+    base.width = width; base.height = height;
+    const ctx = base.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    const pixels = ctx.getImageData(0, 0, width, height);
+    const data = pixels.data;
+    const histogram = new Uint32Array(256);
+    for (let i = 0; i < data.length; i += 4) {
+      const gray = Math.round(data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
+      data[i] = data[i + 1] = data[i + 2] = gray;
+      histogram[gray]++;
+    }
+    let total = width * height, sum = 0;
+    for (let i = 0; i < 256; i++) sum += i * histogram[i];
+    let sumB = 0, weightB = 0, maxVariance = 0, threshold = 165;
+    for (let i = 0; i < 256; i++) {
+      weightB += histogram[i];
+      if (!weightB) continue;
+      const weightF = total - weightB;
+      if (!weightF) break;
+      sumB += i * histogram[i];
+      const meanB = sumB / weightB, meanF = (sum - sumB) / weightF;
+      const variance = weightB * weightF * (meanB - meanF) ** 2;
+      if (variance > maxVariance) { maxVariance = variance; threshold = i; }
+    }
+    for (let i = 0; i < data.length; i += 4) {
+      const enhanced = Math.max(0, Math.min(255, (data[i] - 128) * 1.35 + 128));
+      data[i] = data[i + 1] = data[i + 2] = enhanced;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    const binary = document.createElement("canvas");
+    binary.width = width; binary.height = height;
+    const bctx = binary.getContext("2d", { willReadFrequently: true });
+    const binaryPixels = bctx.createImageData(width, height);
+    for (let i = 0; i < data.length; i += 4) {
+      const value = data[i] > threshold ? 255 : 0;
+      binaryPixels.data[i] = binaryPixels.data[i + 1] = binaryPixels.data[i + 2] = value;
+      binaryPixels.data[i + 3] = 255;
+    }
+    bctx.putImageData(binaryPixels, 0, 0);
+    return [base, binary];
+  } finally {
+    bitmap.close();
+  }
+}
 async function extractImageText(file) {
   const Tesseract = await loadTesseract();
   let worker;
   try {
+    const images = await prepareOcrImages(file);
     worker = await Tesseract.createWorker("eng+urd");
-    const result = await worker.recognize(file);
-    return String(result.data.text || "").trim().slice(0, 500000);
+    let best = { text: "", confidence: -1 };
+    for (const image of images) {
+      for (const pageMode of ["6", "11"]) {
+        await worker.setParameters({
+          tessedit_pageseg_mode: pageMode,
+          preserve_interword_spaces: "1",
+          user_defined_dpi: "300"
+        });
+        const result = await worker.recognize(image, { rotateAuto: true });
+        const text = String(result.data.text || "").trim();
+        const confidence = Number(result.data.confidence || 0);
+        if (text && (confidence > best.confidence ||
+          (confidence === best.confidence && text.length > best.text.length))) {
+          best = { text, confidence };
+        }
+      }
+    }
+    if (!best.text) throw new Error("Image se readable text nahi mila.");
+    return best.text.slice(0, 500000);
   } catch (error) {
     throw new Error("Image OCR fail hua: " + (error.message || "unknown error"));
   } finally {
