@@ -304,6 +304,72 @@ async function uploadFiles() {
   $("upload").disabled = false;
   await loadFiles();
 }
+
+async function createChatGPTTextLink(path, displayName, button) {
+  button.disabled = true;
+  const oldLabel = button.textContent;
+  button.textContent = "Preparing…";
+  try {
+    const { data: { session } } = await client.auth.getSession();
+    if (!session?.access_token) throw new Error("Session expire ho gaya. Dobara sign in karein.");
+
+    const endpoint = SUPABASE_URL + "/functions/v1/vault-ai-access?name=" + encodeURIComponent(displayName);
+    const response = await fetch(endpoint, {
+      method: "GET",
+      headers: {
+        "Authorization": "Bearer " + session.access_token,
+        "apikey": SUPABASE_PUBLISHABLE_KEY
+      }
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Vault AI text retrieve nahi ho saka.");
+    const file = (payload.files || []).find(item => item.name === displayName);
+    if (!file || !file.text) throw new Error("Is file ka AI index nahi mila. Pehle 'Index for ChatGPT' chalayein.");
+    
+    const header = [
+      "SAQIB AI FILE VAULT — TEMPORARY CHATGPT TEXT ACCESS",
+      "File: " + file.name,
+      "MIME: " + (file.mimeType || "unknown"),
+      "Size: " + (file.size || 0) + " bytes",
+      "Indexed: " + (file.extractedAt || "unknown"),
+      "Text truncated: " + (file.truncated ? "YES (20,000-character limit)" : "NO"),
+      "This is extracted/indexed text, not the original binary file.",
+      "----------------------------------------",
+      ""
+    ].join("\n");
+    const blob = new Blob([header, file.text], { type: "text/plain;charset=utf-8" });
+    const sharePath = path.split("/")[0] + "/chatgpt-share/current.txt";
+
+    // Keep only one active share object per account. Regenerating a link revokes the previous object.
+    const { error: removeError } = await client.storage.from(BUCKET).remove([sharePath]);
+    if (removeError) throw new Error("Purana temporary link revoke nahi ho saka: " + removeError.message);
+    const { error: uploadError } = await client.storage.from(BUCKET).upload(sharePath, blob, {
+      cacheControl: "0",
+      upsert: false,
+      contentType: "text/plain; charset=utf-8"
+    });
+    if (uploadError) throw new Error("Temporary text share create nahi hua: " + uploadError.message);
+
+    const { data: signed, error: signError } = await client.storage.from(BUCKET).createSignedUrl(sharePath, 10 * 60, { download: "saqib-vault-" + displayName.replace(/[^a-z0-9._-]/gi, "_") + ".txt" });
+    if (signError) {
+      await client.storage.from(BUCKET).remove([sharePath]);
+      throw new Error(signError.message);
+    }
+    try {
+      await navigator.clipboard.writeText(signed.signedUrl);
+      toast("10-minute ChatGPT text link copied. ChatGPT mein paste karein.");
+    } catch {
+      window.prompt("10-minute ChatGPT text link:", signed.signedUrl);
+    }
+    if (file.truncated) toast("Note: index text 20,000 characters tak truncated hai.");
+  } catch (error) {
+    toast(error.message || "ChatGPT link create nahi ho saka.");
+  } finally {
+    button.disabled = false;
+    button.textContent = oldLabel;
+  }
+}
+
 async function loadFiles() {
   const user = (await client.auth.getUser()).data.user;
   if (!user) return;
@@ -361,7 +427,13 @@ async function loadFiles() {
       const { error: delError } = await client.storage.from(BUCKET).remove([path]);
       if (delError) { del.disabled = false; toast(delError.message); } else { toast("File deleted."); loadFiles(); }
     });
-    actions.append(link, del); row.append(info, actions); host.append(row);
+
+    const chatText = document.createElement("button");
+    chatText.textContent = "Copy ChatGPT text link";
+    chatText.className = "secondary";
+    chatText.addEventListener("click", () => createChatGPTTextLink(path, name.textContent, chatText));
+
+    actions.append(chatText, link, del); row.append(info, actions);
   }
 }
 async function searchVaultFiles() {
