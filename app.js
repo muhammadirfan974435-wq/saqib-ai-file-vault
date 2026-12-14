@@ -113,12 +113,13 @@ async function prepareOcrImages(file) {
     bitmap.close();
   }
 }
-async function extractImageText(file) {
+async function extractImageText(file, sharedWorker = null) {
   const Tesseract = await loadTesseract();
-  let worker;
+  let worker = sharedWorker;
+  const ownsWorker = !sharedWorker;
   try {
     const images = await prepareOcrImages(file);
-    worker = await Tesseract.createWorker("eng+urd");
+    if (!worker) worker = await Tesseract.createWorker("eng+urd");
     let best = { text: "", confidence: -1 };
     for (const image of images) {
       for (const pageMode of ["6", "11"]) {
@@ -141,7 +142,7 @@ async function extractImageText(file) {
   } catch (error) {
     throw new Error("Image OCR fail hua: " + (error.message || "unknown error"));
   } finally {
-    if (worker) await worker.terminate();
+    if (ownsWorker && worker) await worker.terminate();
   }
 }
 let pdfJsLoader;
@@ -156,9 +157,15 @@ async function loadPdfJs() {
   }
   return pdfJsLoader;
 }
+async function canvasToPngBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("PDF page image convert nahi ho saki.")), "image/png");
+  });
+}
 async function extractPdfText(file) {
   const pdfjs = await loadPdfJs();
   let document;
+  let ocrWorker;
   try {
     const data = new Uint8Array(await file.arrayBuffer());
     const task = pdfjs.getDocument({ data, isEvalSupported: false, useSystemFonts: true });
@@ -166,26 +173,67 @@ async function extractPdfText(file) {
     if (document.numPages > 100) throw new Error("PDF mein 100 se zyada pages hain. Filhal 100 pages tak indexing supported hai.");
     const pages = [];
     let total = 0;
+    let ocrPages = 0;
+    let skippedOcrPages = 0;
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
       const page = await document.getPage(pageNumber);
-      const content = await page.getTextContent();
-      const text = content.items
-        .filter(item => typeof item.str === "string")
-        .map(item => item.str + (item.hasEOL ? "\\n" : " "))
-        .join("")
-        .trim();
-      if (text) {
-        const part = "\\n===== PDF Page " + pageNumber + " =====\\n" + text;
-        pages.push(part.slice(0, Math.max(0, 500000 - total)));
-        total += part.length;
+      let pageText = "";
+      try {
+        const content = await page.getTextContent();
+        pageText = content.items
+          .filter(item => typeof item.str === "string")
+          .map(item => item.str + (item.hasEOL ? "\n" : " "))
+          .join("")
+          .trim();
+
+        // Scanned pages usually have no selectable text. Render those pages and OCR them.
+        if (pageText.replace(/\s/g, "").length < 25) {
+          if (ocrPages < 40) {
+            if (!ocrWorker) {
+              const Tesseract = await loadTesseract();
+              ocrWorker = await Tesseract.createWorker("eng+urd");
+            }
+            const baseViewport = page.getViewport({ scale: 1 });
+            const scale = Math.min(2.2, 2400 / Math.max(baseViewport.width, baseViewport.height));
+            const viewport = page.getViewport({ scale });
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.ceil(viewport.width));
+            canvas.height = Math.max(1, Math.ceil(viewport.height));
+            const context = canvas.getContext("2d", { willReadFrequently: true });
+            if (!context) throw new Error("PDF OCR canvas initialize nahi hua.");
+            await page.render({ canvasContext: context, viewport }).promise;
+            const blob = await canvasToPngBlob(canvas);
+            const recognized = await extractImageText(blob, ocrWorker);
+            if (recognized) pageText = "[OCR text]\n" + recognized;
+            canvas.width = 0;
+            canvas.height = 0;
+            ocrPages++;
+          } else {
+            skippedOcrPages++;
+          }
+        }
+      } finally {
+        page.cleanup();
       }
-      page.cleanup();
-      if (total >= 500000) break;
+
+      if (pageText) {
+        const part = "\n===== PDF Page " + pageNumber + " =====\n" + pageText;
+        const remaining = MAX_TEXT_CHARS - total;
+        if (remaining > 0) {
+          pages.push(part.slice(0, remaining));
+          total += Math.min(part.length, remaining);
+        }
+      }
+      if (total >= MAX_TEXT_CHARS) break;
     }
-    return pages.join("\\n").slice(0, 500000).trim();
+    let result = pages.join("\n").slice(0, MAX_TEXT_CHARS).trim();
+    if (skippedOcrPages) result += "\n[Note: OCR limit ki wajah se " + skippedOcrPages + " scanned pages process nahi ho sakin.]";
+    if (ocrPages) result = "[PDF OCR pages processed: " + ocrPages + "]\n" + result;
+    return result;
   } catch (error) {
-    throw new Error("PDF text extraction fail hua: " + (error.message || "unknown error"));
+    throw new Error("PDF text/OCR extraction fail hua: " + (error.message || "unknown error"));
   } finally {
+    if (ocrWorker) await ocrWorker.terminate();
     if (document) await document.destroy();
   }
 }
