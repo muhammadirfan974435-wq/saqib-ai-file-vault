@@ -159,7 +159,21 @@ async function extractImageText(file, sharedWorker = null) {
           preserve_interword_spaces: "1",
           user_defined_dpi: "300"
         });
-        const result = await worker.recognize(image, { rotateAuto: true });
+        // Pass an encoded PNG to Tesseract instead of a canvas element.
+        // Some Android WebViews fail while Tesseract tries to decode canvas inputs.
+        let result;
+        try {
+          const pngBlob = await new Promise((resolve, reject) => {
+            image.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG image encode nahi ho saki.")), "image/png");
+          });
+          result = await worker.recognize(pngBlob, { rotateAuto: true });
+        } catch (blobError) {
+          try {
+            result = await worker.recognize(image.toDataURL("image/png"), { rotateAuto: true });
+          } catch (dataUrlError) {
+            throw new Error("Tesseract image decode fail: " + (dataUrlError?.message || blobError?.message || "unknown error"));
+          }
+        }
         const text = String(result.data.text || "").trim();
         const confidence = Number(result.data.confidence || 0);
         if (text && (confidence > best.confidence ||
