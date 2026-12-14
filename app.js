@@ -148,42 +148,48 @@ async function extractImageText(file, sharedWorker = null) {
   const Tesseract = await loadTesseract();
   let worker = sharedWorker;
   const ownsWorker = !sharedWorker;
+  const failures = [];
   try {
-    const images = await prepareOcrImages(file);
     if (!worker) worker = await Tesseract.createWorker("eng+urd");
+    const candidates = [file];
+
+    // Try the original File/Blob first. Tesseract.js officially accepts both;
+    // this avoids relying on Android WebView canvas re-encoding.
+    try {
+      const prepared = await prepareOcrImages(file);
+      candidates.push(...prepared);
+    } catch (error) {
+      failures.push("image preprocessing: " + (error?.message || String(error)));
+    }
+
     let best = { text: "", confidence: -1 };
-    for (const image of images) {
+    let decodedAtLeastOnce = false;
+    for (const candidate of candidates) {
       for (const pageMode of ["6", "11"]) {
-        await worker.setParameters({
-          tessedit_pageseg_mode: pageMode,
-          preserve_interword_spaces: "1",
-          user_defined_dpi: "300"
-        });
-        // Pass an encoded PNG to Tesseract instead of a canvas element.
-        // Some Android WebViews fail while Tesseract tries to decode canvas inputs.
-        let result;
         try {
-          const pngBlob = await new Promise((resolve, reject) => {
-            image.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG image encode nahi ho saki.")), "image/png");
+          await worker.setParameters({
+            tessedit_pageseg_mode: pageMode,
+            preserve_interword_spaces: "1",
+            user_defined_dpi: "300"
           });
-          result = await worker.recognize(pngBlob, { rotateAuto: true });
-        } catch (blobError) {
-          try {
-            result = await worker.recognize(image.toDataURL("image/png"), { rotateAuto: true });
-          } catch (dataUrlError) {
-            throw new Error("Tesseract image decode fail: " + (dataUrlError?.message || blobError?.message || "unknown error"));
+          const result = await worker.recognize(candidate, { rotateAuto: true });
+          decodedAtLeastOnce = true;
+          const text = String(result.data.text || "").trim();
+          const confidence = Number(result.data.confidence || 0);
+          if (text && (confidence > best.confidence ||
+            (confidence === best.confidence && text.length > best.text.length))) {
+            best = { text, confidence };
           }
-        }
-        const text = String(result.data.text || "").trim();
-        const confidence = Number(result.data.confidence || 0);
-        if (text && (confidence > best.confidence ||
-          (confidence === best.confidence && text.length > best.text.length))) {
-          best = { text, confidence };
+        } catch (error) {
+          failures.push("candidate " + candidates.indexOf(candidate) + ", PSM " + pageMode + ": " + (error?.message || String(error)));
         }
       }
     }
-    if (!best.text) throw new Error("Image se readable text nahi mila.");
-    return best.text.slice(0, 500000);
+
+    // An image with no printed text is still a valid image file. The index
+    // endpoint stores a metadata note when OCR returns an empty string.
+    if (decodedAtLeastOnce) return best.text.slice(0, MAX_TEXT_CHARS);
+    throw new Error("Tesseract image decode fail: " + failures.slice(-4).join(" | "));
   } catch (error) {
     throw new Error("Image OCR fail hua: " + (error.message || "unknown error"));
   } finally {
