@@ -102,6 +102,44 @@ async function loadFiles() {
     actions.append(link, del); row.append(info, actions); host.append(row);
   }
 }
+async function searchVaultFiles() {
+  const query = $("searchQuery").value.trim();
+  const results = $("searchResults");
+  if (query.length < 2) { results.textContent = "Kam az kam 2 characters enter karein."; return; }
+  results.textContent = "Searching your private Vault…";
+  $("searchFiles").disabled = true;
+  try {
+    const { data: { session } } = await client.auth.getSession();
+    if (!session?.access_token) { results.textContent = "Session expire ho gaya. Dobara sign in karein."; return; }
+    const endpoint = SUPABASE_URL + "/functions/v1/vault-search?q=" + encodeURIComponent(query);
+    const response = await fetch(endpoint, {
+      method: "GET",
+      headers: { "Authorization": "Bearer " + session.access_token, "apikey": SUPABASE_PUBLISHABLE_KEY }
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Search failed.");
+    results.replaceChildren();
+    if (!payload.files?.length) { results.textContent = "Is naam ki koi file nahi mili."; return; }
+    for (const file of payload.files) {
+      const row = document.createElement("div"); row.className = "fileItem";
+      const info = document.createElement("div");
+      const name = document.createElement("div"); name.className = "fileName"; name.textContent = file.name;
+      const meta = document.createElement("div"); meta.className = "fileMeta";
+      meta.textContent = formatSize(file.size) + " • Temporary access: 5 minutes";
+      info.append(name, meta);
+      const link = document.createElement("a"); link.href = file.signedUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
+      link.className = "buttonLink"; link.textContent = "Open / Download";
+      row.append(info, link); results.append(row);
+    }
+  } catch (error) {
+    results.textContent = error.message || "Search failed.";
+  } finally {
+    $("searchFiles").disabled = false;
+  }
+}
+$("searchFiles").addEventListener("click", searchVaultFiles);
+$("searchQuery").addEventListener("keydown", (event) => { if (event.key === "Enter") searchVaultFiles(); });
+
 $("signIn").addEventListener("click", signIn);
 $("signUp").addEventListener("click", signUp);
 $("upload").addEventListener("click", uploadFiles);
