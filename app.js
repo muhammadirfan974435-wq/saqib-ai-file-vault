@@ -78,7 +78,7 @@ async function loadFiles() {
     const path = user.id + "/" + item.name;
     const row = document.createElement("div"); row.className = "fileItem";
     const info = document.createElement("div");
-    const name = document.createElement("div"); name.className = "fileName"; name.textContent = item.name.replace(/^.*?-/, "");
+    const name = document.createElement("div"); name.className = "fileName"; name.textContent = item.name.replace(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-/i, "");
     const meta = document.createElement("div"); meta.className = "fileMeta"; meta.textContent = formatSize(item.metadata?.size || 0) + " • " + new Date(item.created_at || Date.now()).toLocaleString();
     info.append(name, meta);
     const actions = document.createElement("div"); actions.className = "fileActions";
