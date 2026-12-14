@@ -4,3 +4,6 @@
 .searchRow input { flex: 1; min-width: 0; }
 .buttonLink { display: inline-flex; align-items: center; justify-content: center; padding: 10px 13px; border-radius: 10px; background: #3b82f6; color: white; text-decoration: none; font-weight: 600; white-space: nowrap; }
 @media (max-width: 420px) { .searchRow { flex-direction: column; } .buttonLink { width: 100%; box-sizing: border-box; } }
+
+.fileActions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fileActions > * { flex: 1 1 auto; }
