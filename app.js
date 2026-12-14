@@ -313,12 +313,14 @@ async function extractPdfText(file) {
   }
 }
 let lastIndexError = "";
+let lastIndexWarning = "";
 async function indexVaultPath(path, quiet = false, sourceFile = null) {
   lastIndexError = "";
+  lastIndexWarning = "";
   try {
     const isImage = /\.(jpe?g|png|webp|bmp|gif)$/i.test(path);
     const isPdf = /\.pdf$/i.test(path);
-    let ocrText, pdfText;
+    let ocrText, pdfText, ocrFailed = false;
     if (isImage || isPdf) {
       let source = sourceFile;
       if (!source) {
@@ -328,7 +330,14 @@ async function indexVaultPath(path, quiet = false, sourceFile = null) {
       }
       if (isImage) {
         if (!quiet) toast("Image OCR chal raha hai; thora waqt lag sakta hai…");
-        ocrText = await extractImageText(source);
+        try {
+          ocrText = await extractImageText(source);
+        } catch (ocrError) {
+          // Keep the image discoverable if a mobile browser cannot decode it for OCR.
+          ocrFailed = true;
+          ocrText = "";
+          lastIndexWarning = "Image upload ho gayi, lekin device OCR is photo ko read nahi kar saka. Original photo private Vault mein safe hai aur ChatGPT handoff mein visual inspection link diya jayega.";
+        }
       } else {
         if (!quiet) toast("PDF text extract ho raha hai…");
         pdfText = await extractPdfText(source);
@@ -337,7 +346,7 @@ async function indexVaultPath(path, quiet = false, sourceFile = null) {
     const { data: { session } } = await client.auth.getSession();
     if (!session?.access_token) throw new Error("Session expire ho gaya. Dobara sign in karein.");
     const body = { path };
-    if (isImage) body.ocrText = ocrText;
+    if (isImage) { body.ocrText = ocrText; body.ocrFailed = ocrFailed; }
     if (isPdf) body.pdfText = pdfText;
     const response = await fetch(SUPABASE_URL + "/functions/v1/vault-index", {
       method: "POST",
@@ -350,7 +359,12 @@ async function indexVaultPath(path, quiet = false, sourceFile = null) {
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "AI indexing failed.");
-    if (!quiet) toast(isImage ? "Image OCR index ready: " + payload.extractedCharacters + " characters" : isPdf ? "PDF index ready: " + payload.extractedCharacters + " characters" : "AI index ready: " + payload.fileName + " (" + payload.extractedCharacters + " characters)");
+    if (payload.mode === "ocr-fallback") {
+      lastIndexWarning = payload.note || lastIndexWarning;
+      if (!quiet) toast(lastIndexWarning);
+    } else if (!quiet) {
+      toast(isImage ? "Image OCR index ready: " + payload.extractedCharacters + " characters" : isPdf ? "PDF index ready: " + payload.extractedCharacters + " characters" : "AI index ready: " + payload.fileName + " (" + payload.extractedCharacters + " characters)");
+    }
     return true;
   } catch (error) {
     lastIndexError = error?.message || String(error) || "Unknown indexing error";
@@ -374,7 +388,7 @@ async function uploadFiles() {
     else {
       done++;
       const indexed = await indexVaultPath(path, true, file);
-      message("uploadMessage", done + " file(s) upload ho gayi." + (indexed ? " AI index bhi ready hai." : " AI indexing fail: " + lastIndexError + " — Saved files se dobara try karein."), !indexed);
+      message("uploadMessage", done + " file(s) upload ho gayi." + (indexed ? (lastIndexWarning ? " File AI Vault mein listed hai; OCR warning: " + lastIndexWarning : " AI index bhi ready hai.") : " AI indexing fail: " + lastIndexError + " — Saved files se dobara try karein."), !indexed || !!lastIndexWarning);
     }
   }
   $("files").value = "";
