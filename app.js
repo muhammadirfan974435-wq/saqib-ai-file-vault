@@ -47,10 +47,51 @@ async function signUp() {
   message("authMessage", data.session ? "Account created aur signed in." : "Account ban gaya. Email confirmation required ho to inbox check karein.");
   if (data.session) showUser(data.user);
 }
-async function indexVaultPath(path, quiet = false) {
+let tesseractLoader;
+async function loadTesseract() {
+  if (window.Tesseract) return window.Tesseract;
+  if (!tesseractLoader) {
+    tesseractLoader = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+      script.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error("OCR engine load nahi hua."));
+      script.onerror = () => reject(new Error("OCR library download nahi ho saki. Internet connection check karein."));
+      document.head.appendChild(script);
+    });
+  }
+  return tesseractLoader;
+}
+async function extractImageText(file) {
+  const Tesseract = await loadTesseract();
+  let worker;
   try {
+    worker = await Tesseract.createWorker("eng+urd");
+    const result = await worker.recognize(file);
+    return String(result.data.text || "").trim().slice(0, 500000);
+  } catch (error) {
+    throw new Error("Image OCR fail hua: " + (error.message || "unknown error"));
+  } finally {
+    if (worker) await worker.terminate();
+  }
+}
+async function indexVaultPath(path, quiet = false, sourceFile = null) {
+  try {
+    const isImage = /\.(jpe?g|png|webp|bmp|gif)$/i.test(path);
+    let ocrText;
+    if (isImage) {
+      let imageFile = sourceFile;
+      if (!imageFile) {
+        const { data, error } = await client.storage.from(BUCKET).download(path);
+        if (error || !data) throw new Error("Private image download nahi ho saki: " + (error?.message || "unknown error"));
+        imageFile = data;
+      }
+      if (!quiet) toast("Image OCR chal raha hai; thora waqt lag sakta hai…");
+      ocrText = await extractImageText(imageFile);
+    }
     const { data: { session } } = await client.auth.getSession();
     if (!session?.access_token) throw new Error("Session expire ho gaya. Dobara sign in karein.");
+    const body = { path };
+    if (isImage) body.ocrText = ocrText;
     const response = await fetch(SUPABASE_URL + "/functions/v1/vault-index", {
       method: "POST",
       headers: {
@@ -58,11 +99,11 @@ async function indexVaultPath(path, quiet = false) {
         "apikey": SUPABASE_PUBLISHABLE_KEY,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ path })
+      body: JSON.stringify(body)
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "AI indexing failed.");
-    if (!quiet) toast("AI index ready: " + payload.fileName + " (" + payload.extractedCharacters + " characters)");
+    if (!quiet) toast(isImage ? "Image OCR index ready: " + payload.extractedCharacters + " characters" : "AI index ready: " + payload.fileName + " (" + payload.extractedCharacters + " characters)");
     return true;
   } catch (error) {
     if (!quiet) toast(error.message || "AI indexing failed.");
@@ -84,7 +125,7 @@ async function uploadFiles() {
     if (error) { message("uploadMessage", file.name + ": " + error.message, true); }
     else {
       done++;
-      const indexed = await indexVaultPath(path, true);
+      const indexed = await indexVaultPath(path, true, file);
       message("uploadMessage", done + " file(s) upload ho gayi." + (indexed ? " AI index bhi ready hai." : " AI indexing nahi ho saki; Saved files se dobara try karein."));
     }
   }
